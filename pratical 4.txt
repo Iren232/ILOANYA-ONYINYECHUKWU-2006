@@ -1,0 +1,102 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <sys/ipc.h>
+#include <sys/shm.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <semaphore.h>
+#include <fcntl.h>
+
+#define SHM_SIZE 1024
+
+int main() {
+
+    FILE *fp = fopen("shmfile", "w");
+    if (fp != NULL)
+        fclose(fp);
+
+    key_t key = ftok("shmfile", 65);
+
+    if (key == -1) {
+        perror("ftok");
+        exit(EXIT_FAILURE);
+    }
+
+    int shmid = shmget(key,
+                       SHM_SIZE,
+                       0666 | IPC_CREAT);
+
+    if (shmid < 0) {
+        perror("shmget");
+        exit(EXIT_FAILURE);
+    }
+
+    sem_t *sync_sem = sem_open(
+        "/shm_sync_sem",
+        O_CREAT,
+        0644,
+        0);
+
+    if (sync_sem == SEM_FAILED) {
+        perror("sem_open");
+        exit(EXIT_FAILURE);
+    }
+
+    pid_t pid = fork();
+
+    if (pid < 0) {
+
+        perror("fork");
+        exit(EXIT_FAILURE);
+
+    } else if (pid == 0) {
+
+        char *str =
+            (char *)shmat(shmid, NULL, 0);
+
+        if (str == (char *)-1) {
+            perror("shmat");
+            exit(EXIT_FAILURE);
+        }
+
+        printf("Child writing data...\n");
+
+        strcpy(str,
+               "Hello from Shared Memory!");
+
+        shmdt(str);
+
+        sem_post(sync_sem);
+
+        exit(0);
+
+    } else {
+
+        sem_wait(sync_sem);
+
+        char *str =
+            (char *)shmat(shmid, NULL, 0);
+
+        if (str == (char *)-1) {
+            perror("shmat");
+            exit(EXIT_FAILURE);
+        }
+
+        printf("Parent read: %s\n", str);
+
+        shmdt(str);
+
+        wait(NULL);
+
+        shmctl(shmid,
+               IPC_RMID,
+               NULL);
+
+        sem_close(sync_sem);
+        sem_unlink("/shm_sync_sem");
+    }
+
+    return 0;
+}

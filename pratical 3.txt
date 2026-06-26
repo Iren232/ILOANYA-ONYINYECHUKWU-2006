@@ -1,0 +1,67 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <pthread.h>
+#include <semaphore.h>
+#include <unistd.h>
+
+#define TOTAL_THREADS 7
+#define MAX_CONCURRENT_THREADS 3
+
+sem_t counting_sem;
+
+void* worker(void* arg) {
+
+    int thread_id = *(int*)arg;
+
+    printf("Thread %d waiting...\n", thread_id);
+
+    sem_wait(&counting_sem);
+
+    printf("Thread %d ENTERED restricted area\n",
+           thread_id);
+
+    sleep(2);
+
+    printf("Thread %d LEAVING restricted area\n",
+           thread_id);
+
+    sem_post(&counting_sem);
+
+    free(arg);
+
+    return NULL;
+}
+
+int main() {
+
+    pthread_t threads[TOTAL_THREADS];
+
+    sem_init(&counting_sem,
+             0,
+             MAX_CONCURRENT_THREADS);
+
+    for (int i = 0; i < TOTAL_THREADS; i++) {
+
+        int* id = malloc(sizeof(int));
+
+        if (id == NULL) {
+            perror("malloc");
+            exit(EXIT_FAILURE);
+        }
+
+        *id = i + 1;
+
+        pthread_create(&threads[i],
+                       NULL,
+                       worker,
+                       id);
+    }
+
+    for (int i = 0; i < TOTAL_THREADS; i++) {
+        pthread_join(threads[i], NULL);
+    }
+
+    sem_destroy(&counting_sem);
+
+    return 0;
+}
